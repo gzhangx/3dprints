@@ -1,4 +1,7 @@
-
+//project with EN
+//pin 2,3 are remote input
+//left: 9 pwm, 10 dir
+//right: 7 pwm, 8 dir
 unsigned long time;
 
 byte RMTSIGTOWAIT=1;
