@@ -1,7 +1,8 @@
 """Change the engraved year on merryxmas.stl.
 
-The ornament has 2017/18 cut into two outer faces. This script fills those
-grooves and engraves a new year in the same place and orientation.
+The ornament has 2017/18 cut into one outer face. The neighboring face
+engraved Happy is left unchanged. This script fills the year grooves and
+engraves a new year in the same place and orientation.
 
 Examples:
     python change_merryxmas_year.py 2026/27
@@ -38,11 +39,8 @@ BASE_SIZE = 13.90
 MAX_STRING_MM = 50.0
 MAX_GLYPH_SPAN_MM = 11.0
 
-# Outward face angles of the two year engravings on this model.
-YEAR_FACES = {
-    "A": 126.0,
-    "B": -162.09,
-}
+# Outward face angle of the year engraving. The face near -162 deg says Happy.
+YEAR_FACE_ANGLE = 126.0
 
 
 def find_font() -> Path:
@@ -405,40 +403,21 @@ def change_year(src: Path, dst: Path, year_text: str) -> None:
     size = choose_size(year_text, font_path)
     print(f"Engraving {year_text!r} at size {size:.2f} mm using {font_path.name}")
 
-    faces = {key: face_frame(triangles, normals, ang) for key, ang in YEAR_FACES.items()}
-    bboxes = {
-        "A": text_bbox_on_face(triangles, *faces["A"], -6.5, 6.5, 26.0, 80.0),
-        "B": text_bbox_on_face(triangles, *faces["B"], -6.6, 5.2, 36.0, 79.0),
-    }
+    normal, right, dist = face_frame(triangles, normals, YEAR_FACE_ANGLE)
+    bb = text_bbox_on_face(triangles, normal, right, dist, -6.5, 6.5, 26.0, 80.0)
 
     solid = manifold_from_mesh(mesh)
     cutter_depth = ENGRAVE_DEPTH + OVERCUT
 
-    for key in ("A", "B"):
-        normal, right, dist = faces[key]
-        bb = bboxes[key]
-        fill_u0, fill_u1 = bb["u0"], bb["u1"]
-        fill_z0, fill_z1 = bb["z0"], bb["z1"]
-        margin = 0.55
-        if key == "B":
-            # The original slash reaches the left edge of this face.
-            fill_u0 = min(fill_u0, -7.95)
-            fill_u1 = max(fill_u1, 5.10)
-            fill_z0 = min(fill_z0, 37.80)
-            fill_z1 = max(fill_z1, 77.40)
-            margin = 0.05
+    filler = filler_box(
+        normal, right, dist, bb["u0"], bb["u1"], bb["z0"], bb["z1"], FILL_DEPTH, 0.55
+    )
+    solid = solid + filler
 
-        filler = filler_box(
-            normal, right, dist, fill_u0, fill_u1, fill_z0, fill_z1, FILL_DEPTH, margin
-        )
-        solid = solid + filler
-
-        cutter, _, _ = text_manifold(year_text, size, cutter_depth, font_path)
-        cutter = rotate_cw_90(cutter)
-        cu = -0.30 if key == "B" else bb["cu"]
-        cz = bboxes["A"]["cz"]
-        solid = solid - place_cutter(cutter, normal, right, dist, cu, cz, OVERCUT)
-        print(f"Updated face {key}")
+    cutter, _, _ = text_manifold(year_text, size, cutter_depth, font_path)
+    cutter = rotate_cw_90(cutter)
+    solid = solid - place_cutter(cutter, normal, right, dist, bb["cu"], bb["cz"], OVERCUT)
+    print("Updated year face")
 
     if solid.is_empty() or solid.status() != m3d.Error.NoError:
         raise RuntimeError(f"Boolean operation failed: {solid.status()}")
